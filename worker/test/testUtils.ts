@@ -33,6 +33,9 @@ export const staticPages = [
   "doc/paste-crypto.html",
   "doc/paste-crypto.md",
   "favicon.ico",
+  "cli/pb",
+  "cli/_pb",
+  "cli/pb.fish",
 ]
 
 type FormDataBuild = Record<string, string | Blob | { content: Blob; filename: string }>

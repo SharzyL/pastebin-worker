@@ -87,6 +87,25 @@ describe("doc pages", () => {
     const body = await resp.text()
     expect(body.includes("# Pastebin Worker"), "body should contain index heading").toStrictEqual(true)
     expect(body.includes("{{BASE_URL}}"), "template should be expanded").toStrictEqual(false)
+    // every file the install commands fetch is served
+    const cliPaths = [...body.matchAll(/ (https?:\/\/\S+\/cli\/\S+)/g)].map((m) => m[1])
+    expect(cliPaths.length).toStrictEqual(3)
+    for (const url of cliPaths) {
+      const fetched = await workerFetch(
+        ctx,
+        new Request(url.replace(/^https?:\/\/[^/]+/, BASE_URL), { headers: curlHeaders }),
+      )
+      expect(fetched.status, url).toStrictEqual(200)
+    }
+  })
+
+  it("links pb in the api and curl docs to the install section on the index page", async () => {
+    const index = await (await workerFetch(ctx, new Request(`${BASE_URL}/index.md`))).text()
+    expect(index).toContain("## Command-line client")
+    for (const doc of ["api", "curl"]) {
+      const body = await (await workerFetch(ctx, new Request(`${BASE_URL}/doc/${doc}.md`))).text()
+      expect(body, doc).toContain(`[\`pb\`](${BASE_URL}/index.md)`)
+    }
   })
 
   it("serves the SPA to browsers on /", async () => {

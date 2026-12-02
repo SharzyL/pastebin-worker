@@ -17,11 +17,13 @@ passwords and keys of your uploads, and splits large files automatically. If
 (`cryptography` is only needed for encryption, so `pb post -u` works without it).
 
 ```shell
-curl -fsSL https://raw.githubusercontent.com/SharzyL/pastebin-worker/goshujin/scripts/pb -o ~/.local/bin/pb
+curl -fsSL --create-dirs -o ~/.local/bin/pb {{BASE_URL}}/cli/pb
 chmod +x ~/.local/bin/pb
 pip install requests cryptography    # or the python3-requests / python3-cryptography system packages
-export PB_DOMAIN={{BASE_URL}}    # not needed for https://shz.al, the default; or pass --base-url to every command
 ```
+
+The copy served by `{{BASE_URL}}` uses it as the default endpoint, so no
+`PB_DOMAIN` or `--base-url` is needed.
 
 With Nix, skip `pip` and replace the first line of `pb` with the following, so
 that it runs in a Python environment with both packages (requires the

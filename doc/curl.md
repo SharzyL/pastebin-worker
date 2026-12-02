@@ -321,9 +321,8 @@ Error 403: incorrect password for paste '~hitagi'
   (HTTP `413 Payload Too Large` is returned before the request ever reaches
   the worker), regardless of the deployment's `R2_MAX_ALLOWED`. To upload
   larger files, use the web UI at `{{BASE_URL}}` or the
-  [`pb`](https://github.com/SharzyL/pastebin-worker/tree/goshujin/scripts)
-  CLI — both automatically switch to a multipart upload that streams 5 MiB
-  chunks through the `/mpu/*` endpoints.
+  [`pb`]({{BASE_URL}}/index.md) CLI — both automatically switch to a
+  multipart upload that streams 5 MiB chunks through the `/mpu/*` endpoints.
 
 ## Common errors
 

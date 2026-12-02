@@ -156,8 +156,9 @@ ${DARK_MODE_SCRIPT}
     )
   }
 
-  // Handle other static assets
-  if (path.startsWith("/assets/") || path === "/favicon.ico") {
+  // Handle other static assets: the bundles, the favicon, and the `pb` client
+  // with its completions under /cli/
+  if (path.startsWith("/assets/") || path.startsWith("/cli/") || path === "/favicon.ico") {
     const assetsUrl = new URL(url)
     assetsUrl.pathname = path
     // the request goes through whole so the asset store sees If-None-Match

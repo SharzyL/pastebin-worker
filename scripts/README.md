@@ -19,6 +19,12 @@ $ install -Dm755 pb ~/.local/bin
 
 By default the script will use the instance on `https://shz.al`, you can either modify the script itself, or specify the `PB_DOMAIN` environment variable to use other instances.
 
+Each deployment also serves the script and its completions at `/cli/pb`, `/cli/_pb` and `/cli/pb.fish`, with the script's default instance set to that deployment:
+
+```shell
+$ curl --create-dirs -o ~/.local/bin/pb https://shz.al/cli/pb && chmod +x ~/.local/bin/pb
+```
+
 **History**: every successful post, update and delete is recorded in `$XDG_STATE_HOME/pb/history.jsonl` (by default `~/.local/state/pb/history.jsonl`), one JSON object per line, together with the endpoint, so that `update`, `get` and `delete` can find a paste's password and key by its name. The file holds passwords and keys, so it is only readable by you. Older versions of `pb` kept a `~/.config/pb_hist` file instead; import it with `pb history migrate`.
 
 **Zsh completion**: download `_pb` in a folder within your zsh `fpath`

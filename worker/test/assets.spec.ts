@@ -59,7 +59,25 @@ describe("asset caching", () => {
   })
 
   test("a missing asset is a 404", async () => {
-    const resp = await workerFetch(ctx, `${BASE_URL}/assets/nope.js`)
-    expect(resp.status).toBe(404)
+    for (const path of ["/assets/nope.js", "/cli/nope"]) {
+      const resp = await workerFetch(ctx, `${BASE_URL}${path}`)
+      expect(resp.status, path).toBe(404)
+    }
+  })
+
+  test("the pb client and its completions are plain text with the static page age", async () => {
+    for (const file of ["pb", "_pb", "pb.fish"]) {
+      const resp = await workerFetch(ctx, `${BASE_URL}/cli/${file}`)
+      expect(resp.status, file).toBe(200)
+      expect(resp.headers.get("Content-Type"), file).toBe("text/plain;charset=UTF-8")
+      expect(resp.headers.get("Cache-Control"), file).toBe(`public, max-age=${env.CACHE_STATIC_PAGE_AGE}`)
+      expect((await resp.text()).length, file).toBeGreaterThan(0)
+    }
+  })
+
+  test("the served pb defaults to the deployment it was built for", async () => {
+    const pb = await (await workerFetch(ctx, `${BASE_URL}/cli/pb`)).text()
+    expect(pb.startsWith("#!/usr/bin/env python3\n")).toBe(true)
+    expect(pb).toMatch(/^DEFAULT_DOMAIN = "https?:\/\/[^"]+"$/m)
   })
 })

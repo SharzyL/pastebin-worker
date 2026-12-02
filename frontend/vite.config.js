@@ -128,8 +128,37 @@ export default defineConfig(({ mode }) => {
     }
   }
 
+  // The `pb` client and its shell completions, served at /cli/<file> for
+  // installing with curl. The script's default endpoint becomes this
+  // deployment, so a copy fetched from it works without PB_DOMAIN.
+  const cliScriptsPlugin = () => ({
+    name: "cli-scripts",
+    apply: "build",
+    generateBundle() {
+      const scriptsDir = resolve(import.meta.dirname, "../scripts")
+      const domainLine = /^DEFAULT_DOMAIN = ".*"$/m
+      const pb = readFileSync(resolve(scriptsDir, "pb"), "utf8")
+      if (!domainLine.test(pb)) throw new Error("scripts/pb: no DEFAULT_DOMAIN line to point at this deployment")
+      this.emitFile({
+        type: "asset",
+        fileName: "cli/pb",
+        source: pb.replace(domainLine, `DEFAULT_DOMAIN = ${JSON.stringify(vars.DEPLOY_URL)}`),
+      })
+      for (const f of ["_pb", "pb.fish"]) {
+        this.emitFile({ type: "asset", fileName: `cli/${f}`, source: readFileSync(resolve(scriptsDir, f), "utf8") })
+      }
+    },
+  })
+
   return {
-    plugins: [react(), tailwindcss(), transformHtmlPlugin(), ssrManifestPlugin(), hljsAliasesPlugin()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      transformHtmlPlugin(),
+      ssrManifestPlugin(),
+      hljsAliasesPlugin(),
+      cliScriptsPlugin(),
+    ],
     define: {
       __WRANGLER_CONFIG__: JSON.stringify(vars),
     },
