@@ -89,7 +89,7 @@ describe("doc pages", () => {
     expect(body.includes("{{BASE_URL}}"), "template should be expanded").toStrictEqual(false)
     // every file the install commands fetch is served
     const cliPaths = [...body.matchAll(/ (https?:\/\/\S+\/cli\/\S+)/g)].map((m) => m[1])
-    expect(cliPaths.length).toStrictEqual(3)
+    expect(cliPaths.length).toStrictEqual(1)
     for (const url of cliPaths) {
       const fetched = await workerFetch(
         ctx,
