@@ -54,6 +54,7 @@
   },
   "dependencies": {
     "@mjackson/multipart-parser": "^0.10.1",
+    "@noble/post-quantum": "^0.7.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/bcrypt": "^6.0.0",
     "@types/react": "^19.3.0",

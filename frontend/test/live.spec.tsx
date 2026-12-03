@@ -132,6 +132,34 @@ describe("live crypto", () => {
     expect(await mallory.session.receive(recorded)).toStrictEqual({ replies: [] })
   })
 
+  it("agrees on one ciphertext when two pages join at the same time", async () => {
+    const keys = await deriveLiveKeys(genLiveSecret())
+    for (const aliceFirst of [true, false]) {
+      let alice: Endpoint, bob: Endpoint
+      do {
+        ;[alice, bob] = await Promise.all([endpoint(keys), endpoint(keys)])
+      } while (alice.session.sid < bob.session.sid !== aliceFirst)
+      const channel = [alice, bob]
+      // each sees the hello of the other before any proof, so both encapsulate
+      const helloA = await alice.session.hello()
+      const helloB = await bob.session.hello()
+      const [proofB] = (await bob.session.receive(helloA)).replies
+      const [proofA] = (await alice.session.receive(helloB)).replies
+      // and the two proofs cross on the wire
+      const fromAlice = await alice.session.receive(proofB)
+      const fromBob = await bob.session.receive(proofA)
+      for (const frame of fromAlice.replies) await broadcast(channel, alice, frame)
+      for (const frame of fromBob.replies) await broadcast(channel, bob, frame)
+      expect(alice.session.confirmedCount).toStrictEqual(1)
+      expect(bob.session.confirmedCount).toStrictEqual(1)
+
+      await broadcast(channel, alice, await alice.session.encryptPost(msg("m1", 1, "to bob")))
+      await broadcast(channel, bob, await bob.session.encryptPost(msg("m2", 2, "to alice")))
+      expect(bodies(bob.inbox)).toStrictEqual(["to bob"])
+      expect(bodies(alice.inbox)).toStrictEqual(["to alice"])
+    }
+  })
+
   it("does not confirm a replayed hello", async () => {
     const keys = await deriveLiveKeys(genLiveSecret())
     const bob = await endpoint(keys)
