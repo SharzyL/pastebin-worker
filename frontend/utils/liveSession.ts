@@ -1,3 +1,5 @@
+import { ml_kem768_x25519 as xwing } from "@noble/post-quantum/hybrid.js"
+
 import { LIVE_MAX_PEERS } from "../../shared/live.js"
 import { base64VariantDecode, base64VariantEncode } from "./encryption.js"
 import type { LiveKeys, LiveMessage } from "./live.js"
@@ -5,48 +7,54 @@ import { decodePost, encodePost, toHex } from "./live.js"
 
 // Forward secret encryption for one connection to a live channel, see doc/live-crypto.md.
 //
-// Every connection makes an ephemeral ECDH key pair that only lives in memory.
-// Peers exchange public keys (hello, proof) and derive a pairwise key from
-// their ECDH secret and the pre-shared key. A post body is encrypted once under
-// a fresh content key, which is wrapped for each confirmed peer under the
-// pairwise key. Once both pages drop their key pairs, a recorded post cannot be
-// decrypted again, even by someone who learns the channel link.
+// Every connection makes an ephemeral X-Wing key pair (ML-KEM-768 + X25519)
+// that only lives in memory. A peer that learns the public key of another
+// encapsulates a shared secret to it and sends the ciphertext with its proof;
+// both derive the pairwise keys from that secret and the pre-shared key. A
+// post body is encrypted once under a fresh content key, which is wrapped for
+// each confirmed peer under the pairwise key. Once both pages drop their key
+// pairs, a recorded post cannot be decrypted again, even by someone who learns
+// the channel link and has a quantum computer.
 //
 // Frame layout: 4-byte big-endian outer length, outer, body. The outer part is
 // a JSON control message sealed under the channel key; the body, only present in
 // posts, is sealed under the content key. Sealed data is a 12-byte IV followed
 // by AES-GCM ciphertext.
 
-const FRAME_VERSION = 2
+const FRAME_VERSION = 3
 const IV_BYTES = 12
 const NONCE_BYTES = 16
 const SID_BYTES = 16
 
-const PAIR_WRAP_INFO = "pb-live-pair-wrap-v2"
-const PAIR_PROOF_INFO = "pb-live-pair-proof-v2"
-const PROOF_LABEL = "pb-live-proof-v2"
-const WRAP_AAD = "pb-live-wrap-v2"
-const BODY_AAD = "pb-live-body-v2"
+const PAIR_WRAP_INFO = "pb-live-pair-wrap-v3"
+const PAIR_PROOF_INFO = "pb-live-pair-proof-v3"
+const PROOF_LABEL = "pb-live-proof-v3"
+const WRAP_AAD = "pb-live-wrap-v3"
+const BODY_AAD = "pb-live-body-v3"
 
 // Peers not heard from for this long are forgotten; they announce themselves
 // more often than that with alive()
 export const LIVE_PEER_TIMEOUT_MS = 75_000
 
-const ECDH_PARAMS = { name: "ECDH", namedCurve: "P-256" }
-
 const utf8 = new TextEncoder()
 
 type Outer =
-  | { v: 2; t: "hello"; pub: string; nonce: string }
-  | { v: 2; t: "proof"; pub: string; nonce: string; seq: number; to: string; tag: string }
-  | { v: 2; t: "alive"; from: string; seq: number }
-  | { v: 2; t: "bye"; from: string }
-  | { v: 2; t: "post"; from: string; wraps: { to: string; key: string }[] }
+  | { v: 3; t: "hello"; pub: string; nonce: string }
+  // ct: the KEM ciphertext to `to`, sent while the pairwise keys come from it
+  | { v: 3; t: "proof"; pub: string; nonce: string; seq: number; to: string; tag: string; ct?: string }
+  | { v: 3; t: "alive"; from: string; seq: number }
+  | { v: 3; t: "bye"; from: string }
+  | { v: 3; t: "post"; from: string; wraps: { to: string; key: string }[] }
 
-interface Peer {
-  nonce: Uint8Array
+interface PairKeys {
   wrapKey: CryptoKey
   proofKey: CryptoKey
+  // the ciphertext the keys come from, if we made it, to send with our proofs
+  ct?: Uint8Array
+}
+
+interface Peer extends PairKeys {
+  nonce: Uint8Array
   // answered a proof over our nonce, so it holds its private key right now
   confirmed: boolean
   sentProof: boolean
@@ -147,7 +155,8 @@ function parseOuter(plaintext: Uint8Array): Outer | null {
         typeof o.nonce === "string" &&
         isSeq(o.seq) &&
         isSid(o.to) &&
-        typeof o.tag === "string"
+        typeof o.tag === "string" &&
+        (o.ct === undefined || typeof o.ct === "string")
         ? (o as Outer)
         : null
     case "alive":
@@ -178,18 +187,17 @@ export class LiveSession {
 
   private constructor(
     private keys: LiveKeys,
-    private privateKey: CryptoKey,
+    private secretKey: Uint8Array,
     private pub: Uint8Array,
     readonly sid: string,
     private nonce: Uint8Array,
   ) {}
 
   static async create(keys: LiveKeys): Promise<LiveSession> {
-    // the private key cannot be exported, so it is gone once this object is
-    const pair = await crypto.subtle.generateKey(ECDH_PARAMS, false, ["deriveBits"])
-    const pub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))
+    // only referenced by this object, so it is gone once this object is
+    const { publicKey, secretKey } = xwing.keygen()
     const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))
-    return new LiveSession(keys, pair.privateKey, pub, await sidOf(pub), nonce)
+    return new LiveSession(keys, secretKey, publicKey, await sidOf(publicKey), nonce)
   }
 
   // Peers that proved they are online, the recipients of the next post
@@ -201,7 +209,7 @@ export class LiveSession {
 
   async hello(): Promise<Uint8Array> {
     return await this.frame({
-      v: 2,
+      v: 3,
       t: "hello",
       pub: base64VariantEncode(this.pub),
       nonce: base64VariantEncode(this.nonce),
@@ -209,11 +217,11 @@ export class LiveSession {
   }
 
   async alive(): Promise<Uint8Array> {
-    return await this.frame({ v: 2, t: "alive", from: this.sid, seq: this.nextSeq() })
+    return await this.frame({ v: 3, t: "alive", from: this.sid, seq: this.nextSeq() })
   }
 
   async bye(): Promise<Uint8Array> {
-    return await this.frame({ v: 2, t: "bye", from: this.sid })
+    return await this.frame({ v: 3, t: "bye", from: this.sid })
   }
 
   // Forget peers that have been silent for too long
@@ -240,7 +248,7 @@ export class LiveSession {
         return { to: sid, key: base64VariantEncode(concat(iv, new Uint8Array(wrapped))) }
       }),
     )
-    return await this.frame({ v: 2, t: "post", from: this.sid, wraps }, body)
+    return await this.frame({ v: 3, t: "post", from: this.sid, wraps }, body)
   }
 
   // Handles one frame from the relay. Frames that fail to decrypt or verify
@@ -262,9 +270,11 @@ export class LiveSession {
         if (!pub || nonce?.length !== NONCE_BYTES) return none
         const sid = await sidOf(pub)
         // a known sid is a replay or a duplicate
-        if (sid === this.sid || this.peers.has(sid)) return none
-        const peer = await this.addPeer(sid, pub, nonce, now)
-        if (!peer) return none
+        if (sid === this.sid || this.peers.has(sid) || this.peers.size >= LIVE_MAX_PEERS) return none
+        const pair = await this.encapsulateTo(pub)
+        // re-check: another frame may have added the peer while deriving
+        if (!pair || this.peers.has(sid)) return none
+        const peer = this.addPeer(sid, pair, nonce, now)
         return { replies: [await this.proof(sid, peer)] }
       }
       case "proof": {
@@ -274,17 +284,34 @@ export class LiveSession {
         if (!pub || nonce?.length !== NONCE_BYTES) return none
         const sid = await sidOf(pub)
         if (sid === this.sid) return none
-        const peer = this.peers.get(sid) ?? (await this.addPeer(sid, pub, nonce, now))
-        if (!peer || !bytesEqual(peer.nonce, nonce) || outer.seq <= peer.seq) return none
         const tag = decodeBytes(outer.tag)
         if (!tag) return none
+        const known = this.peers.get(sid)
+        if (known && (!bytesEqual(known.nonce, nonce) || outer.seq <= known.seq)) return none
+        // Pairwise keys come from a ciphertext we made, or one the peer made.
+        // When both encapsulated because they joined at the same time, the
+        // ciphertext of the session with the smaller id wins on both sides.
+        let pair: PairKeys | null | undefined = known
+        if (outer.ct !== undefined && (!known || (known.ct !== undefined && sid < this.sid))) {
+          const ct = decodeBytes(outer.ct)
+          if (!known && this.peers.size >= LIVE_MAX_PEERS) return none
+          pair = ct && (await this.decapsulateFrom(pub, ct))
+        }
+        if (!pair) return none
         const ok = await crypto.subtle.verify(
           "HMAC",
-          peer.proofKey,
+          pair.proofKey,
           tag as BufferSource,
-          this.proofInput(sid, this.sid, this.nonce, peer.nonce) as BufferSource,
+          this.proofInput(sid, this.sid, this.nonce, nonce) as BufferSource,
         )
         if (!ok) return none
+        let peer = this.peers.get(sid)
+        if (pair !== peer) {
+          // re-check: another frame may have changed the peer while deriving
+          if (peer !== known) return none
+          // keys from a new ciphertext: our earlier proof, if any, used other keys
+          peer = this.addPeer(sid, pair, nonce, now)
+        }
         peer.confirmed = true
         peer.seq = outer.seq
         peer.lastHeardAt = now
@@ -356,13 +383,14 @@ export class LiveSession {
       this.proofInput(this.sid, to, peer.nonce, this.nonce) as BufferSource,
     )
     return await this.frame({
-      v: 2,
+      v: 3,
       t: "proof",
       pub: base64VariantEncode(this.pub),
       nonce: base64VariantEncode(this.nonce),
       seq: this.nextSeq(),
       to,
       tag: base64VariantEncode(new Uint8Array(tag)),
+      ...(peer.ct ? { ct: base64VariantEncode(peer.ct) } : {}),
     })
   }
 
@@ -376,24 +404,53 @@ export class LiveSession {
     return utf8.encode(`${WRAP_AAD}|${from}|${to}`)
   }
 
-  private async addPeer(sid: string, pub: Uint8Array, nonce: Uint8Array, now: number): Promise<Peer | null> {
-    if (this.peers.size >= LIVE_MAX_PEERS) return null
-    let peerKey: CryptoKey
+  // Encapsulates a fresh secret to the public key of a peer; null for a
+  // malformed key
+  private async encapsulateTo(pub: Uint8Array): Promise<PairKeys | null> {
+    let enc: { cipherText: Uint8Array; sharedSecret: Uint8Array }
     try {
-      // rejects points that are not on the curve
-      peerKey = await crypto.subtle.importKey("raw", pub as BufferSource, ECDH_PARAMS, true, [])
+      // checks the length and the ML-KEM modulus, and rejects X25519 points
+      // that give an all-zero secret
+      enc = xwing.encapsulate(pub)
     } catch {
       return null
     }
-    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: peerKey }, this.privateKey, 256)
-    const ikm = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"])
-    // both public keys, in a fixed order, so the key belongs to this pair only
-    const [lo, hi] = compareBytes(this.pub, pub) < 0 ? [this.pub, pub] : [pub, this.pub]
+    const ct = enc.cipherText
+    return { ...(await this.derivePair(enc.sharedSecret, pub, this.pub, ct)), ct }
+  }
+
+  // Decapsulates a ciphertext a peer made for us; null for a malformed one
+  private async decapsulateFrom(pub: Uint8Array, ct: Uint8Array): Promise<PairKeys | null> {
+    if (pub.length !== xwing.lengths.publicKey) return null
+    let secret: Uint8Array
+    try {
+      // a ciphertext that was not made for our key gives an unrelated secret,
+      // so the proof that comes with it fails
+      secret = xwing.decapsulate(ct, this.secretKey)
+    } catch {
+      return null
+    }
+    return await this.derivePair(secret, this.pub, pub, ct)
+  }
+
+  // The keys are bound to a hash of both public keys and the ciphertext, in
+  // roles rather than in byte order, so they belong to this exchange only. A
+  // hash because WebCrypto limits the HKDF info to 1024 bytes.
+  private async derivePair(
+    secret: Uint8Array,
+    decapsulatorPub: Uint8Array,
+    encapsulatorPub: Uint8Array,
+    ct: Uint8Array,
+  ): Promise<PairKeys> {
+    const ikm = await crypto.subtle.importKey("raw", secret as BufferSource, "HKDF", false, ["deriveKey"])
+    const transcript = new Uint8Array(
+      await crypto.subtle.digest("SHA-256", concat(decapsulatorPub, encapsulatorPub, ct) as BufferSource),
+    )
     const hkdf = (label: string) => ({
       name: "HKDF",
       hash: "SHA-256",
       salt: this.keys.psk as BufferSource,
-      info: concat(utf8.encode(label), lo, hi) as BufferSource,
+      info: concat(utf8.encode(label), transcript) as BufferSource,
     })
     const wrapKey = await crypto.subtle.deriveKey(hkdf(PAIR_WRAP_INFO), ikm, { name: "AES-GCM", length: 256 }, false, [
       "wrapKey",
@@ -406,10 +463,11 @@ export class LiveSession {
       false,
       ["sign", "verify"],
     )
-    // re-check: another frame may have added the peer while deriving
-    const existing = this.peers.get(sid)
-    if (existing) return existing
-    const peer: Peer = { nonce, wrapKey, proofKey, confirmed: false, sentProof: false, seq: 0, lastHeardAt: now }
+    return { wrapKey, proofKey }
+  }
+
+  private addPeer(sid: string, pair: PairKeys, nonce: Uint8Array, now: number): Peer {
+    const peer: Peer = { ...pair, nonce, confirmed: false, sentProof: false, seq: 0, lastHeardAt: now }
     this.peers.set(sid, peer)
     return peer
   }
