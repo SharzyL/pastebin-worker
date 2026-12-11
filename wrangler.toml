@@ -1,5 +1,7 @@
 name = "pb"
 compatibility_date = "2025-04-24"
+# node:zlib, used to compress pastes
+compatibility_flags = ["nodejs_compat"]
 
 workers_dev = false
 main = "worker/index.ts"
@@ -84,8 +86,16 @@ MAX_EXPIRATION = "90d"
 # Leave empty to disable auth
 BASIC_AUTH = {}
 
-# Files larger than this threshold will be stored in R2
+# Files larger than this threshold will be stored in R2. With COMPRESS_PASTE,
+# the size compared is that of the compressed content.
 R2_THRESHOLD = "20K"
+
+# Compress pastes with gzip before storing them, to cut the storage cost of
+# KV and R2. Turn it on only on the Workers Paid plan: compression takes CPU
+# time, around 10 ms per MB, which exceeds the 10 ms CPU limit per request
+# of the Free plan, and the Paid plan bills it. Encrypted pastes and
+# content that does not compress well are stored as is.
+COMPRESS_PASTE = false
 
 # File larger than this will be denied
 R2_MAX_ALLOWED = "256M"

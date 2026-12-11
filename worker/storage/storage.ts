@@ -1,9 +1,25 @@
+import { gunzipSync, gzipSync } from "node:zlib"
 import { dateToUnix, workerAssert, WorkerError } from "../common.js"
 import { parseSize } from "../../shared/parsers.js"
 import type { MetaResponse, PasteLocation } from "../../shared/interfaces.js"
 
 // since CF does not allow expiration shorter than 60s, extend the expiration to 70s
 const PASTE_EXPIRE_SPECIFIED_MIN = 70
+
+export type CompressionAlgorithm = "gzip"
+
+// gzip level 1: on text pastes it keeps most of the saving of the default
+// level 6 for about a seventh of the CPU time, which Workers also bill for
+const GZIP_LEVEL = 1
+// below this, the gzip header and trailer eat most of the saving
+const COMPRESS_MIN_BYTES = 256
+// above this, one request would spend too much CPU time and memory on it
+const COMPRESS_MAX_BYTES = 32 * 1024 * 1024
+// content is kept compressed only when it shrinks to at most this fraction
+const COMPRESS_MAX_RATIO = 0.9
+// a large paste is first tried on a prefix of this size, so that
+// incompressible content such as media or archives costs little CPU time
+const COMPRESS_PROBE_BYTES = 64 * 1024
 
 // TODO: allow admin to upload permanent paste
 // TODO: add filename length check
@@ -21,6 +37,8 @@ export interface PasteMetadata {
   filename?: string
   highlightLanguage?: string
   encryptionScheme?: string
+  compressedBy?: CompressionAlgorithm // absent if stored as is
+  storedBytes?: number // size of the stored content, set only if compressed
 }
 
 interface PasteMetadataInStorage {
@@ -37,6 +55,8 @@ interface PasteMetadataInStorage {
   filename?: string
   highlightLanguage?: string
   encryptionScheme?: string
+  compressedBy?: CompressionAlgorithm
+  storedBytes?: number
 }
 
 export function metaResponseFromMetadata(metadata: PasteMetadata): MetaResponse {
@@ -67,6 +87,8 @@ function migratePasteMetadata(original: PasteMetadataInStorage): PasteMetadata {
     filename: original.filename,
     highlightLanguage: original.highlightLanguage,
     encryptionScheme: original.encryptionScheme,
+    compressedBy: original.compressedBy,
+    storedBytes: original.storedBytes,
   }
 }
 
@@ -74,6 +96,68 @@ export interface PasteWithMetadata {
   paste: ArrayBuffer | ReadableStream
   metadata: PasteMetadata
   httpEtag?: string
+  // set if `paste` is still compressed, which happens only if the caller accepts it
+  contentEncoding?: CompressionAlgorithm
+}
+
+export interface GetPasteOptions {
+  // the caller can send gzip-compressed content as is, with `Content-Encoding: gzip`
+  acceptGzip?: boolean
+}
+
+// Decompress the stored content unless the caller takes it compressed.
+function decodeStored(
+  stored: ArrayBuffer | ReadableStream,
+  metadata: PasteMetadata,
+  httpEtag: string | undefined,
+  options: GetPasteOptions,
+): PasteWithMetadata {
+  if (metadata.compressedBy === undefined) {
+    return { paste: stored, metadata, httpEtag }
+  }
+  if (options.acceptGzip) {
+    return { paste: stored, metadata, httpEtag, contentEncoding: metadata.compressedBy }
+  }
+  const paste =
+    stored instanceof ArrayBuffer
+      ? new Uint8Array(gunzipSync(new Uint8Array(stored))).buffer
+      : stored.pipeThrough(new DecompressionStream("gzip"))
+  // the ETag of R2 is that of the compressed bytes: the decompressed
+  // representation needs a different one
+  return { paste, metadata, httpEtag: httpEtag?.replace(/"$/, '-identity"') }
+}
+
+interface StoredContent {
+  content: ArrayBuffer | ArrayBufferView | ReadableStream
+  storedBytes: number
+  compressedBy?: CompressionAlgorithm
+}
+
+// Compress the content when the deployment enables it and it pays off.
+function compressForStorage(env: Env, content: ArrayBuffer | ReadableStream, options: WriteOptions): StoredContent {
+  const asIs: StoredContent = { content, storedBytes: options.contentLength }
+  if (
+    !env.COMPRESS_PASTE ||
+    options.isMPUComplete || // the content is already in R2
+    options.encryptionScheme !== undefined || // ciphertext does not compress
+    !(content instanceof ArrayBuffer) ||
+    content.byteLength < COMPRESS_MIN_BYTES ||
+    content.byteLength > COMPRESS_MAX_BYTES
+  ) {
+    return asIs
+  }
+  const bytes = new Uint8Array(content)
+  if (bytes.byteLength > 2 * COMPRESS_PROBE_BYTES) {
+    const probe = gzipSync(bytes.subarray(0, COMPRESS_PROBE_BYTES), { level: GZIP_LEVEL })
+    if (probe.byteLength > COMPRESS_PROBE_BYTES * COMPRESS_MAX_RATIO) {
+      return asIs
+    }
+  }
+  const compressed = gzipSync(bytes, { level: GZIP_LEVEL })
+  if (compressed.byteLength > bytes.byteLength * COMPRESS_MAX_RATIO) {
+    return asIs
+  }
+  return { content: compressed, storedBytes: compressed.byteLength, compressedBy: "gzip" }
 }
 
 async function updateAccessCounter(env: Env, short: string, value: ArrayBuffer, metadata: PasteMetadata) {
@@ -94,7 +178,12 @@ async function updateAccessCounter(env: Env, short: string, value: ArrayBuffer, 
   }
 }
 
-export async function getPaste(env: Env, short: string, ctx: ExecutionContext): Promise<PasteWithMetadata | null> {
+export async function getPaste(
+  env: Env,
+  short: string,
+  ctx: ExecutionContext,
+  options: GetPasteOptions = {},
+): Promise<PasteWithMetadata | null> {
   const item = await env.PB.getWithMetadata<PasteMetadataInStorage>(short, {
     type: "arrayBuffer",
   })
@@ -125,9 +214,9 @@ export async function getPaste(env: Env, short: string, ctx: ExecutionContext): 
       if (object === null) {
         return null
       }
-      return { paste: object.body, metadata, httpEtag: object.httpEtag }
+      return decodeStored(object.body, metadata, object.httpEtag, options)
     } else {
-      return { paste: item.value, metadata }
+      return decodeStored(item.value, metadata, undefined, options)
     }
   }
 }
@@ -172,14 +261,16 @@ export async function updatePaste(
   const expirationUnixSpecified =
     dateToUnix(options.now) + Math.max(options.expirationSeconds, PASTE_EXPIRE_SPECIFIED_MIN)
 
+  const stored = compressForStorage(env, content, options)
+
   // if the paste is previous on R2, we keep it on R2 to avoid losing reference to it
   const newLocation =
-    originalMetadata.location === "R2" || options.isMPUComplete || options.contentLength > parseSize(env.R2_THRESHOLD)!
+    originalMetadata.location === "R2" || options.isMPUComplete || stored.storedBytes > parseSize(env.R2_THRESHOLD)!
       ? "R2"
       : "KV"
 
   if (newLocation === "R2" && !options.isMPUComplete) {
-    await env.R2.put(pasteName, content, {
+    await env.R2.put(pasteName, stored.content, {
       customMetadata: { willExpireAtUnix: String(expirationUnix) },
     })
   }
@@ -197,9 +288,11 @@ export async function updatePaste(
     accessCounter: originalMetadata.accessCounter,
     sizeBytes: options.contentLength,
     encryptionScheme: options.encryptionScheme,
+    compressedBy: stored.compressedBy,
+    storedBytes: stored.compressedBy ? stored.storedBytes : undefined,
   }
 
-  await env.PB.put(pasteName, newLocation === "R2" ? "" : content, {
+  await env.PB.put(pasteName, newLocation === "R2" ? "" : stored.content, {
     metadata: metadata,
     expiration: expirationUnixSpecified,
   })
@@ -218,9 +311,11 @@ export async function createPaste(
   const expirationUnixSpecified =
     dateToUnix(options.now) + Math.max(options.expirationSeconds, PASTE_EXPIRE_SPECIFIED_MIN)
 
-  const location = options.isMPUComplete || options.contentLength > parseSize(env.R2_THRESHOLD)! ? "R2" : "KV"
+  const stored = compressForStorage(env, content, options)
+
+  const location = options.isMPUComplete || stored.storedBytes > parseSize(env.R2_THRESHOLD)! ? "R2" : "KV"
   if (location === "R2" && !options.isMPUComplete) {
-    await env.R2.put(pasteName, content, {
+    await env.R2.put(pasteName, stored.content, {
       customMetadata: { willExpireAtUnix: String(expirationUnix) },
     })
   }
@@ -238,9 +333,11 @@ export async function createPaste(
     accessCounter: 0,
     sizeBytes: options.contentLength,
     encryptionScheme: options.encryptionScheme,
+    compressedBy: stored.compressedBy,
+    storedBytes: stored.compressedBy ? stored.storedBytes : undefined,
   }
 
-  await env.PB.put(pasteName, location === "R2" ? "" : content, {
+  await env.PB.put(pasteName, location === "R2" ? "" : stored.content, {
     metadata: metadata,
     expiration: expirationUnixSpecified,
   })

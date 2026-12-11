@@ -314,6 +314,10 @@ Error 403: incorrect password for paste '~hitagi'
 - For files larger than the `R2_THRESHOLD` of the deployment, content is
   stored in R2 instead of KV transparently — no client change is needed.
 
+- A deployment may store pastes compressed. Clients that send
+  `Accept-Encoding: gzip` then receive them gzip-encoded (`curl --compressed`
+  decodes it); others receive them decoded, so nothing changes for them.
+
 - The maximum allowed upload size is set per deployment via `R2_MAX_ALLOWED`.
   Exceeding it returns HTTP `413`.
 

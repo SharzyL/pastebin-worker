@@ -82,6 +82,22 @@ Costs scale primarily with: large file traffic (R2 ops + storage), high-volume r
 > [!NOTE]
 > Small pastes go to KV (not R2) to keep garbage collection cheap. KV honors per-key expiration natively, so expired pastes vanish on their own. R2 has no built-in expiration, so cleaning up expired objects would require periodically listing and scanning every object in the bucket — costly in Class A/B ops as the bucket grows.
 
+## Compression
+
+To cut the storage cost of KV and R2, the worker can compress pastes with gzip before storing them. It is off by default; turn it on in `wrangler.toml`:
+
+```toml
+COMPRESS_PASTE = true
+```
+
+> [!WARNING]
+> Turn it on only on the Workers Paid plan. Compression takes CPU time, around 10 ms per MB of content, which exceeds the 10 ms CPU limit per request of the Free plan; on the Paid plan it is billed as CPU time. Most text compresses to a half or a third of its size.
+
+- Encrypted pastes, content that does not shrink by at least 10% (media, archives and the like) and pastes uploaded in multiple parts are stored as is.
+- `R2_THRESHOLD` is compared with the compressed size, so more pastes fit in KV. Raise or lower it to trade KV storage against R2 operations.
+- A client that sends `Accept-Encoding: gzip` gets the stored content as is, with `Content-Encoding: gzip`; other clients get it decompressed, which takes some CPU time on each fetch.
+- Pastes stored before compression was turned on stay as they are, and pastes stored with it keep being served after it is turned off.
+
 ## Auth
 
 If you want a private deployment (only you can upload paste, but everyone can read the paste), add the following entry to your `wrangler.toml`.
