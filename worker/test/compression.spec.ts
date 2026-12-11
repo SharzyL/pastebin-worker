@@ -5,6 +5,7 @@ import { addRole, BASE_URL, genRandomBlob, upload, workerFetch } from "./testUti
 import { parseSize } from "../../shared/parsers.js"
 import { acceptsGzip } from "../handlers/handleRead.js"
 import type { PasteMetadata } from "../storage/storage.js"
+import type { MetaResponse } from "../../shared/interfaces.js"
 
 const mutableEnv = env as { COMPRESS_PASTE: boolean }
 const originalCompressPaste = mutableEnv.COMPRESS_PASTE
@@ -62,6 +63,9 @@ describe("compression disabled", () => {
     expect(meta.storedBytes).toBeUndefined()
     const stored = await env.PB.get(name, "text")
     expect(stored).toStrictEqual(content)
+    const metaResp = JSON.parse(await (await workerFetch(ctx, `${BASE_URL}/m/${name}`)).text()) as object
+    expect(metaResp).not.toHaveProperty("compressedBy")
+    expect(metaResp).not.toHaveProperty("storedBytes")
 
     const resp = await workerFetch(ctx, get(`${BASE_URL}/${name}`, "gzip"))
     expect(resp.headers.get("Content-Encoding")).toBeNull()
@@ -104,9 +108,13 @@ describe("compression enabled", () => {
     expect(body).toStrictEqual(stored)
     expect(gunzipSync(body).toString()).toStrictEqual(content)
 
-    // the size reported is that of the paste
-    const meta2 = JSON.parse(await (await workerFetch(ctx, addRole(resp.url, "m"))).text()) as { sizeBytes: number }
+    // the size reported is that of the paste, along with how it is stored
+    expect(resp.compressedBy).toStrictEqual("gzip")
+    expect(resp.storedBytes).toStrictEqual(meta.storedBytes)
+    const meta2 = JSON.parse(await (await workerFetch(ctx, addRole(resp.url, "m"))).text()) as MetaResponse
     expect(meta2.sizeBytes).toStrictEqual(content.length)
+    expect(meta2.compressedBy).toStrictEqual("gzip")
+    expect(meta2.storedBytes).toStrictEqual(meta.storedBytes)
     const head = await workerFetch(
       ctx,
       new Request(resp.url, { method: "HEAD", headers: { "Accept-Encoding": "gzip" } }),

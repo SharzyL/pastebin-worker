@@ -107,6 +107,8 @@ Explanation of the fields:
 - `location`: String, either "KV" or "R2". Representing whether the paste content is stored in Cloudflare KV storage or R2 object storage.
 - `highlightLanguage`: Optional string. The syntax highlighting language uploaded with the `lang` form field.
 - `encryptionScheme`: Optional string. Currently only "AES-GCM" is possible. The encryption scheme used to encrypt the paste.
+- `compressedBy`: Optional string. Currently only "gzip" is possible. Present if the deployment stores the paste compressed (see `COMPRESS_PASTE`).
+- `storedBytes`: Optional integer. The size of the stored, compressed content in bytes, present along with `compressedBy`. `sizeBytes` is always the size of the paste itself.
 
 ## GET `/a/<name>`
 

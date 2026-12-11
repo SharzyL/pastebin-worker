@@ -69,6 +69,8 @@ export function metaResponseFromMetadata(metadata: PasteMetadata): MetaResponse 
     filename: metadata.filename,
     highlightLanguage: metadata.highlightLanguage,
     encryptionScheme: metadata.encryptionScheme,
+    compressedBy: metadata.compressedBy,
+    storedBytes: metadata.storedBytes,
   }
 }
 

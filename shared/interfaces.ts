@@ -11,6 +11,8 @@ export interface MetaResponse {
   filename?: string
   highlightLanguage?: string
   encryptionScheme?: string
+  compressedBy?: string
+  storedBytes?: number
 }
 
 export interface PasteResponse extends MetaResponse {
