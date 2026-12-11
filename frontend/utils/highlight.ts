@@ -11,11 +11,16 @@ import { escapeHtml } from "../../shared/html.js"
 
 export type { HLJSApi }
 
-export function highlightHTML(hljs: HLJSApi | undefined, lang: string | undefined, content: string): string {
+// Whether `highlightHTML` would highlight rather than only escape
+export function canHighlight(hljs: HLJSApi | undefined, lang: string | undefined): hljs is HLJSApi {
   // `getLanguage` resolves aliases ("html" → xml, "py" → python), which
   // `listLanguages` does not include
-  if (hljs && lang && lang !== "plaintext" && hljs.getLanguage(lang)) {
-    return hljs.highlight(content, { language: lang }).value
+  return !!hljs && !!lang && lang !== "plaintext" && !!hljs.getLanguage(lang)
+}
+
+export function highlightHTML(hljs: HLJSApi | undefined, lang: string | undefined, content: string): string {
+  if (canHighlight(hljs, lang)) {
+    return hljs.highlight(content, { language: lang! }).value
   }
   return escapeHtml(content)
 }
