@@ -95,7 +95,7 @@ R2_THRESHOLD = "20K"
 # time, around 10 ms per MB, which exceeds the 10 ms CPU limit per request
 # of the Free plan, and the Paid plan bills it. Encrypted pastes and
 # content that does not compress well are stored as is.
-COMPRESS_PASTE = false
+COMPRESS_PASTE = true
 
 # File larger than this will be denied
 R2_MAX_ALLOWED = "256M"
