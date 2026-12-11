@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { cleanup, render, screen } from "@testing-library/react"
+import "@testing-library/jest-dom/vitest"
 import hljs from "highlight.js/lib/core"
 import xml from "highlight.js/lib/languages/xml"
 
@@ -39,16 +40,19 @@ describe("canHighlight", () => {
 describe("CodeEditor", () => {
   it("lets the textarea show plain text itself", () => {
     for (const lang of [undefined, "plaintext", "nope"]) {
-      const { container, textarea } = renderEditor("<b>a</b>\nb\nc", lang)
+      const { container, textarea } = renderEditor("<b>a</b>\n".repeat(5000), lang)
       expect(container.querySelector("pre"), String(lang)).toBeNull()
       expect(textarea.className).not.toContain("text-transparent")
       expect(textarea.className).toContain("text-foreground")
+      // nothing is turned off: no hint, even for long text
+      expect(screen.queryByRole("status")).toBeNull()
       cleanup()
     }
   })
 
   it("shows highlighted text through a layer behind the textarea", () => {
     const { container, textarea } = renderEditor("<b>a</b>\nb", "html")
+    expect(screen.queryByRole("status")).toBeNull()
     const pre = container.querySelector("pre")
     expect(pre).not.toBeNull()
     expect(pre!.innerHTML).toContain("hljs-tag")
@@ -59,6 +63,7 @@ describe("CodeEditor", () => {
     const { container, textarea } = renderEditor("<b>a</b>\n".repeat(5000), "html")
     expect(container.querySelector("pre")).toBeNull()
     expect(textarea.className).not.toContain("text-transparent")
+    expect(screen.getByRole("status")).toHaveTextContent(/Syntax highlighting is off in the editor/)
   })
 
   it("numbers the lines", () => {
