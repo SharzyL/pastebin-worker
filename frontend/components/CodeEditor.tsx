@@ -101,7 +101,8 @@ export function CodeEditor({
   // Highlighted, the text shows through a layer behind the transparent text
   // of the textarea. Plain, the textarea shows it itself: rebuilding the
   // layer on each keystroke is slow for long content.
-  const highlighting = canHighlight(hljs, lang) && content.length <= MAX_HIGHLIGHT_CHARS
+  const tooLongToHighlight = canHighlight(hljs, lang) && content.length > MAX_HIGHLIGHT_CHARS
+  const highlighting = canHighlight(hljs, lang) && !tooLongToHighlight
   const availableLanguages = useAvailableLanguages()
   const [tabSetting, setTabSettings] = useState<TabSetting>({ char: "space", width: 2 })
   // the editor is what the user expanded; keep the hands on the keyboard
@@ -288,6 +289,12 @@ export function CodeEditor({
           </button>
         )}
       </div>
+      {tooLongToHighlight && (
+        <p className="mt-1 px-1 text-xs text-default-500" role="status">
+          {`Syntax highlighting is off in the editor for text over ${MAX_HIGHLIGHT_CHARS / 1024}K characters. ` +
+            "The uploaded paste is still highlighted."}
+        </p>
+      )}
     </div>
   )
 }
