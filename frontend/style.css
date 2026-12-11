@@ -83,6 +83,17 @@
   }
 }
 
+/* Line numbers drawn from the `data-lines` attribute of a single element,
+   one number per line: an element per line is slow to lay out for long
+   content, and unlike text, generated content is not found by find in page */
+.line-numbers::before {
+  content: attr(data-lines);
+  display: block;
+  white-space: pre;
+  text-align: right;
+  padding-right: 0.5em;
+}
+
 .line-number-rows {
   counter-reset: linenumber;
 }
