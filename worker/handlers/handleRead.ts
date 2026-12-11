@@ -63,6 +63,25 @@ function lastModifiedHeader(metadata: PasteMetadata): Headers {
   return lastModified ? { "Last-Modified": new Date(lastModified * 1000).toUTCString() } : {}
 }
 
+// Whether the client takes a gzip-encoded body, per its Accept-Encoding.
+// Cloudflare sets the header the worker sees to "br, gzip" and keeps the one
+// of the client in `cf.clientAcceptEncoding`, an empty string if there was
+// none. Without the header, the response goes to the client as is, so a
+// client such as curl without `--compressed` would get gzip bytes.
+export function acceptsGzip(request: Request): boolean {
+  const header = (request.cf?.clientAcceptEncoding as string | undefined) ?? request.headers.get("Accept-Encoding")
+  if (!header) return false
+  const qualities = new Map<string, number>()
+  for (const item of header.split(",")) {
+    const [coding, ...params] = item.split(";").map((s) => s.trim().toLowerCase())
+    const q = params.find((p) => p.startsWith("q="))
+    qualities.set(coding, q === undefined ? 1 : Number(q.slice(2)))
+  }
+  // an explicit gzip entry takes precedence over the wildcard
+  const q = qualities.get("gzip") ?? qualities.get("*") ?? 0
+  return q > 0
+}
+
 function isCurlAgent(request: Request): boolean {
   const ua = request.headers.get("User-Agent") || ""
   return ua.toLowerCase().startsWith("curl/")
@@ -243,8 +262,12 @@ export async function handleGet(request: Request, env: Env, ctx: ExecutionContex
   // when isHead, no need to get paste unless "u"
   const shouldGetPasteContent = (!isHead && role !== "m" && role !== "h") || (isHead && role === "u")
 
+  // the raw paste is the only response that sends the stored content as is,
+  // so only it can pass compressed content through to the client
+  const servesRawPaste = !["u", "a", "m", "h", "d"].includes(role ?? "")
+
   const item: PasteWithMetadata | null = shouldGetPasteContent
-    ? await getPaste(env, name, ctx)
+    ? await getPaste(env, name, ctx, { acceptGzip: servesRawPaste && acceptsGzip(request) })
     : await getPasteWithoutContent(env, name)
 
   // when paste is not found
@@ -447,6 +470,14 @@ export async function handleGet(request: Request, env: Env, ctx: ExecutionContex
     headers.etag = item.httpEtag
   }
 
+  // a compressed paste is sent gzip-encoded or not depending on the request
+  if (item.metadata.compressedBy) {
+    headers.Vary = "Accept-Encoding"
+  }
+  if (item.contentEncoding) {
+    headers["Content-Encoding"] = item.contentEncoding
+  }
+
   if (returnFilename) {
     const encodedFilename = encodeURIComponent(returnFilename)
     headers["Content-Disposition"] = `${disp}; filename*=UTF-8''${encodedFilename}`
@@ -459,5 +490,9 @@ export async function handleGet(request: Request, env: Env, ctx: ExecutionContex
   if (!shouldGetPasteContent) {
     headers["Content-Length"] = item.metadata.sizeBytes.toString()
   }
-  return new Response(shouldGetPasteContent ? item.paste : null, { headers })
+  return new Response(shouldGetPasteContent ? item.paste : null, {
+    headers,
+    // the body is already encoded: keep the runtime from encoding it again
+    encodeBody: item.contentEncoding ? "manual" : "automatic",
+  })
 }

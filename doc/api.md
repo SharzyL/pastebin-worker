@@ -16,6 +16,8 @@ If the paste is encrypted, an `X-PB-Encryption-Scheme` header will be set to the
 
 If the paste is uploaded with a `lang` parameter, an `X-PB-Highlight-Language` header will be set to the highlight language.
 
+If the deployment stores the paste compressed and the request has `Accept-Encoding: gzip`, the stored content is returned with `Content-Encoding: gzip`, and `Vary: Accept-Encoding` is set. `Content-Length` of a `HEAD` request is always the size of the paste itself.
+
 - `?a=`: optional. Set `Content-Disposition` to `attachment` if present.
 
 - `?mime=<mime>`: optional. Specify the mime-type, suppressing the effect of `<ext>`. No effect if `lang` is specified (in which case the mime-type is always `text/html`). A value that is not a well-formed `type/subtype`, or that is a document type (see below), is replaced by `text/plain;charset=UTF-8`.
