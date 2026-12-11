@@ -68,7 +68,9 @@ describe("CodeEditor", () => {
 
   it("numbers the lines", () => {
     const { container } = renderEditor("a\nb\nc\n")
-    const numbers = Array.from(container.querySelectorAll("span")).find((s) => s.textContent?.startsWith("1\n"))
-    expect(numbers?.textContent).toStrictEqual("1\n2\n3\n4")
+    const numbers = container.querySelector(".line-numbers")
+    expect(numbers?.getAttribute("data-lines")).toStrictEqual("1\n2\n3\n4")
+    // drawn by CSS: no text to be found in the page
+    expect(numbers?.textContent).toStrictEqual("")
   })
 })

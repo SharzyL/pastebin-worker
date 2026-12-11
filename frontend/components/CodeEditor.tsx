@@ -94,7 +94,7 @@ export function CodeEditor({
   const refLanguage = useRef<AutocompleteHandle | null>(null)
 
   const lineCount = (content?.match(/\n/g)?.length || 0) + 1
-  // one text node: an element per line is slow to lay out for long content
+  // drawn from an attribute, see `.line-numbers` in style.css
   const lineNumbers = useMemo(() => Array.from({ length: lineCount }, (_, idx) => idx + 1).join("\n"), [lineCount])
   const [heightPx, setHeightPx] = useState<number>(Math.max(lineCount * 24, 100)) // Estimate initial height for SSR
   const hljs = useHljsForLang(lang)
@@ -247,13 +247,12 @@ export function CodeEditor({
             <span
               ref={refLineNumbers}
               className={
-                "font-mono absolute pointer-events-none text-default-500 top-0 left-1 overflow-hidden " +
-                `whitespace-pre text-right pr-[0.5em] border-solid border-default-300 border-r-1 ${tst}`
+                "line-numbers font-mono absolute pointer-events-none text-default-500 top-0 left-1 overflow-hidden " +
+                `border-solid border-default-300 border-r-1 ${tst}`
               }
               style={{ height: `${heightPx}px` }}
-            >
-              {lineNumbers}
-            </span>
+              data-lines={lineNumbers}
+            />
           </div>
           <textarea
             className={
