@@ -40,6 +40,12 @@ async function setup(content: string, embed = false): Promise<{ key: string; roo
   return { key: await encodeKey(cryptoKey), root: document.getElementById(ENCRYPTED_MARKDOWN_ID)! }
 }
 
+// the dialog errors show in, if it is open
+function errorDialog(): HTMLDialogElement | null {
+  const dialog = document.querySelector<HTMLDialogElement>("dialog.error-dialog")
+  return dialog?.open ? dialog : null
+}
+
 describe("encrypted markdown page", () => {
   const scrolled: string[] = []
 
@@ -47,6 +53,13 @@ describe("encrypted markdown page", () => {
     scrolled.length = 0
     Element.prototype.scrollIntoView = function (this: Element) {
       scrolled.push(this.id)
+    }
+    // jsdom has no modal dialogs
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.open = false
     }
   })
 
@@ -108,9 +121,14 @@ describe("encrypted markdown page", () => {
     history.replaceState(null, "", `/a/abcd#${await encodeKey(newKey)}`)
     await renderEncryptedMarkdown(root)
 
-    expect(root.textContent).toContain("Decryption failed")
+    expect(errorDialog()!.textContent).toContain("Decryption failed")
+    // the page shows nothing that reads like the paste
+    expect(root.textContent).toStrictEqual("")
     expect(fetchMock).not.toHaveBeenCalled()
-    root.querySelector("button")!.click()
+    Array.from(errorDialog()!.querySelectorAll("button"))
+      .find((b) => b.textContent === "Reload without cache")!
+      .click()
+    expect(errorDialog()).toBeNull()
 
     // the title may be left from an earlier test: wait for the content
     await waitFor(() => expect(root.querySelector("h2#install")).not.toBeNull())
@@ -124,13 +142,18 @@ describe("encrypted markdown page", () => {
     const { root } = await setup(doc)
     history.replaceState(null, "", "/a/abcd")
     await renderEncryptedMarkdown(root)
-    expect(root.textContent).toContain("including the key")
+    expect(errorDialog()!.textContent).toContain("including the key")
+    // only a wrong key or a stale cache warrants a reload
+    expect(Array.from(errorDialog()!.querySelectorAll("button"), (b) => b.textContent)).toStrictEqual(["Close"])
+    expect(root.textContent).toStrictEqual("")
     expect(fetch).not.toHaveBeenCalled()
+    errorDialog()!.querySelector("button")!.click()
+    expect(errorDialog()).toBeNull()
 
     const other = await setup(doc)
     history.replaceState(null, "", `/a/abcd#${await encodeKey(await genKey("AES-GCM"))}`)
     await renderEncryptedMarkdown(other.root)
-    expect(other.root.textContent).toContain("Decryption failed")
+    expect(errorDialog()!.textContent).toContain("Decryption failed")
     expect(other.root.textContent).not.toContain("Install")
   })
 })
