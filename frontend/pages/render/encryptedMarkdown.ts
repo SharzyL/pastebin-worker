@@ -6,7 +6,7 @@ import { decodeKey, decrypt } from "../../utils/encryption.js"
 import { highlightCodeBlocks } from "../../utils/highlight-client.js"
 import { renderMarkdownDoc } from "../../../shared/markdownDoc.js"
 import { initScrollSpy } from "./scrollSpy.js"
-import { appendReloadLink, fetchPaste } from "../../utils/fetchPaste.js"
+import { fetchPaste, RELOAD_WITHOUT_CACHE } from "../../utils/fetchPaste.js"
 
 // Keys are base64 without "/" or padding, so they never contain this
 const SECTION_SEP = ":"
@@ -43,16 +43,43 @@ export function sectionHref(key: string, section: string): string {
   return `#${key}${SECTION_SEP}${encodeURIComponent(section)}`
 }
 
-// With `retry`, the detail ends with a link to load the paste again without the cache
+function dialogButton(label: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.textContent = label
+  button.addEventListener("click", onClick)
+  return button
+}
+
+// Errors show in a dialog over the empty page, as on the display page, so
+// they do not read as the content of the paste. With `retry`, the dialog
+// offers to load the paste again without the cache.
 function showError(root: HTMLElement, title: string, detail: string, retry?: () => void) {
   root.replaceChildren()
-  const heading = document.createElement("h1")
+  document.querySelector(".error-dialog")?.remove()
+  const dialog = document.createElement("dialog")
+  dialog.className = "error-dialog"
+  const heading = document.createElement("h2")
   heading.textContent = title
   const paragraph = document.createElement("p")
   paragraph.textContent = detail
-  if (retry) appendReloadLink(paragraph, retry)
-  root.appendChild(heading)
-  root.appendChild(paragraph)
+  const actions = document.createElement("div")
+  actions.className = "actions"
+  if (retry) {
+    actions.appendChild(
+      dialogButton(RELOAD_WITHOUT_CACHE, () => {
+        dialog.close()
+        dialog.remove()
+        retry()
+      }),
+    )
+  }
+  actions.appendChild(dialogButton("Close", () => dialog.close()))
+  dialog.appendChild(heading)
+  dialog.appendChild(paragraph)
+  dialog.appendChild(actions)
+  document.body.appendChild(dialog)
+  dialog.showModal()
 }
 
 function scrollToSection(section: string | undefined) {
@@ -112,7 +139,7 @@ async function decryptPaste(root: HTMLElement, key: string, bypassCache: boolean
       root,
       "Decryption failed",
       "Could not decrypt the paste with the key in the URL. The key may be wrong, or the paste was updated " +
-        "and your browser still has the old version:",
+        "and your browser still has the old version: reload it without the cache.",
       () => void renderEncryptedMarkdown(root, true),
     )
     return null

@@ -35,10 +35,15 @@ const sidebarStyles = `
      the external stylesheet arriving late can move it. */
   #${ENCRYPTED_MARKDOWN_ID} .pending-notice { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; font-size: 16px; line-height: 1.5; color: #57606a; opacity: 0; animation: pending-notice-appear 0s 0.5s forwards; }
   @keyframes pending-notice-appear { to { opacity: 1; } }
-  /* a button in a sentence, offered when decryption fails, see appendReloadLink */
-  .reload-link { font: inherit; padding: 0; border: 0; background: none; color: #0969da; cursor: pointer; }
-  .reload-link:hover { text-decoration: underline; }
-  .reload-link:disabled { color: inherit; text-decoration: none; cursor: default; }
+  /* Errors of an encrypted paste, in a dialog like the one of the display page */
+  .error-dialog { box-sizing: border-box; width: calc(100% - 2rem); max-width: 28rem; padding: 1rem; border: 0; border-radius: 14px; background: #fff; color: #11181c; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+  .error-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+  .error-dialog h2 { margin: 0 0 0.75rem; font-size: 18px; font-weight: 600; }
+  .error-dialog p { margin: 0 0 1.25rem; color: #687076; }
+  .error-dialog .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+  .error-dialog button { font: inherit; padding: 0.5rem 1rem; border: 0; border-radius: 12px; background: #006fee; color: #fff; cursor: pointer; }
+  .error-dialog button:hover { opacity: 0.9; }
+  .error-dialog button:focus-visible { outline: 2px solid #006fee; outline-offset: 2px; }
   .line-number-rows > span::before { content: counter(linenumber); counter-increment: linenumber; display: block; text-align: right; min-width: 1.5em; }
 `
 
