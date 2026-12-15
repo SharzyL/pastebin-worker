@@ -11,27 +11,17 @@ import {
   HTML_PREVIEW_RENDER_ID,
   HTML_PREVIEW_STATUS_ID,
 } from "../../../shared/constants.js"
-import { fetchPaste, RELOAD_WITHOUT_CACHE } from "../../utils/fetchPaste.js"
+import { appendReloadLink, fetchPaste } from "../../utils/fetchPaste.js"
 
 const MAX_TITLE_LENGTH = 200
 
-// With `retry`, the status offers to load the paste again without the cache
+// With `retry`, the status ends with a link to load the paste again without the cache
 function showStatus(text: string, retry?: () => void) {
   const status = document.getElementById(HTML_PREVIEW_STATUS_ID)
   if (status) {
     status.textContent = text
     status.hidden = false
-    if (retry) {
-      const button = document.createElement("button")
-      button.type = "button"
-      button.textContent = RELOAD_WITHOUT_CACHE
-      button.addEventListener("click", () => {
-        button.disabled = true
-        retry()
-      })
-      status.appendChild(document.createTextNode(" "))
-      status.appendChild(button)
-    }
+    if (retry) appendReloadLink(status, retry)
   }
 }
 
@@ -67,7 +57,7 @@ async function fetchFramePaste(frame: HTMLIFrameElement, bypassCache: boolean): 
   if (plaintext === null) {
     showStatus(
       "Decryption failed. The key may be wrong, or the paste was updated and your browser still has " +
-        "the old version: reload it without the cache.",
+        "the old version:",
       () => void showPaste(frame, true),
     )
   }
