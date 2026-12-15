@@ -46,6 +46,8 @@ Someone opens the decryption link. The browser does not send the fragment after 
 2. The page reads $\mathsf{b64}(K)$ from the fragment, decodes it, and computes $m = \mathsf{Open}_K(c)$.
 3. If the tag does not match, because the key is wrong or $c$ was changed, the page shows an error instead of any content. Otherwise it shows $m$ like any other paste.
 
+The browser may keep a fetched paste for a few minutes and answer from its cache. After an update under a fresh key, it can then hand the page the old $c$, which the new key does not open. The error therefore offers to fetch $c$ again without the cache.
+
 Without a fragment, the page reports that the paste is encrypted and offers the ciphertext for download.
 
 ### Rendering as markdown

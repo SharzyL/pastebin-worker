@@ -6,6 +6,7 @@ import { decodeKey, decrypt } from "../../utils/encryption.js"
 import { highlightCodeBlocks } from "../../utils/highlight-client.js"
 import { renderMarkdownDoc } from "../../../shared/markdownDoc.js"
 import { initScrollSpy } from "./scrollSpy.js"
+import { fetchPaste, RELOAD_WITHOUT_CACHE } from "../../utils/fetchPaste.js"
 
 // Keys are base64 without "/" or padding, so they never contain this
 const SECTION_SEP = ":"
@@ -42,7 +43,8 @@ export function sectionHref(key: string, section: string): string {
   return `#${key}${SECTION_SEP}${encodeURIComponent(section)}`
 }
 
-function showError(root: HTMLElement, title: string, detail: string) {
+// With `retry`, the error offers to load the paste again without the cache
+function showError(root: HTMLElement, title: string, detail: string, retry?: () => void) {
   root.replaceChildren()
   for (const [tag, text] of [
     ["h1", title],
@@ -51,6 +53,16 @@ function showError(root: HTMLElement, title: string, detail: string) {
     const el = document.createElement(tag)
     el.textContent = text
     root.appendChild(el)
+  }
+  if (retry) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = RELOAD_WITHOUT_CACHE
+    button.addEventListener("click", () => {
+      button.disabled = true
+      retry()
+    })
+    root.appendChild(button)
   }
 }
 
@@ -73,8 +85,8 @@ function embeddedCiphertext(root: HTMLElement): Uint8Array | undefined {
   return embedded === undefined ? undefined : Uint8Array.from(atob(embedded), (c) => c.charCodeAt(0))
 }
 
-async function fetchCiphertext(root: HTMLElement, src: string): Promise<Uint8Array | null> {
-  const resp = await fetch(src)
+async function fetchCiphertext(root: HTMLElement, src: string, bypassCache: boolean): Promise<Uint8Array | null> {
+  const resp = await fetchPaste(src, bypassCache)
   if (!resp.ok) {
     showError(root, "Failed to fetch the paste", `${resp.status} ${await resp.text()}`)
     return null
@@ -82,7 +94,7 @@ async function fetchCiphertext(root: HTMLElement, src: string): Promise<Uint8Arr
   return new Uint8Array(await resp.arrayBuffer())
 }
 
-async function decryptPaste(root: HTMLElement, key: string): Promise<string | null> {
+async function decryptPaste(root: HTMLElement, key: string, bypassCache: boolean): Promise<string | null> {
   const src = root.dataset.src!
   const scheme = root.dataset.scheme as EncryptionScheme
   if (!key) {
@@ -96,23 +108,32 @@ async function decryptPaste(root: HTMLElement, key: string): Promise<string | nu
     showError(root, "Invalid decryption key", (e as Error).message)
     return null
   }
-  const ciphertext = embeddedCiphertext(root) ?? (await fetchCiphertext(root, src))
+  // The ciphertext embedded in the page is as old as the page, which the
+  // browser may have cached too: without the cache, fetch the paste instead,
+  // and refresh the cached page for the next time it is opened
+  const embedded = bypassCache ? undefined : embeddedCiphertext(root)
+  if (bypassCache && root.dataset.ciphertext !== undefined) {
+    void fetch(location.pathname + location.search, { cache: "reload" }).catch(() => undefined)
+  }
+  const ciphertext = embedded ?? (await fetchCiphertext(root, src, bypassCache))
   if (ciphertext === null) return null
   const plaintext = await decrypt(scheme, cryptoKey, ciphertext)
   if (plaintext === null) {
     showError(
       root,
       "Decryption failed",
-      "Could not decrypt the paste with the key in the URL. The key may be wrong, or the paste has been replaced.",
+      "Could not decrypt the paste with the key in the URL. The key may be wrong, or the paste was updated " +
+        "and your browser still has the old version: reload it without the cache.",
+      () => void renderEncryptedMarkdown(root, true),
     )
     return null
   }
   return new TextDecoder().decode(plaintext)
 }
 
-export async function renderEncryptedMarkdown(root: HTMLElement) {
+export async function renderEncryptedMarkdown(root: HTMLElement, bypassCache = false) {
   const { key, section } = parseFragment(location.hash)
-  const content = await decryptPaste(root, key)
+  const content = await decryptPaste(root, key, bypassCache)
   if (content === null) return
 
   const doc = renderMarkdownDoc(content)

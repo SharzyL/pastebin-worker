@@ -6,6 +6,7 @@ import { MAX_AUTO_FETCH_BYTES } from "../../shared/constants.js"
 import { detectUtf8 } from "../../shared/encoding.js"
 import type { EncryptionScheme } from "../utils/encryption.js"
 import { decodeKey, decrypt } from "../utils/encryption.js"
+import { fetchPaste, RELOAD_WITHOUT_CACHE } from "../utils/fetchPaste.js"
 
 import "../style.css"
 import "../styles/highlight-theme-light.css"
@@ -37,74 +38,78 @@ export function DisplayPaste({ config }: { config: Env }) {
   const { name, ext, filename } = parsePath(url.pathname)
   const pasteUrl = `/${name}`
 
-  const fetchPasteBody = useCallback(async () => {
-    setIsLoading(true)
-    setPendingInfo(null)
-    setMediaInfo(null)
-    try {
-      const resp = await fetch(pasteUrl)
-      if (!resp.ok) {
-        await handleFailedResp("Failed to Fetch Paste", resp)
-        return
-      }
-      const scheme: EncryptionScheme | null = resp.headers.get("X-PB-Encryption-Scheme") as EncryptionScheme | null
-      let filenameFromDisp = resp.headers.has("Content-Disposition")
-        ? parseFilenameFromContentDisposition(resp.headers.get("Content-Disposition")!) || undefined
-        : undefined
-      if (filenameFromDisp && scheme !== null) {
-        filenameFromDisp = filenameFromDisp.replace(/\.encrypted$/, "")
-      }
-      const lang = url.searchParams.get("lang") || resp.headers.get("X-PB-Highlight-Language")
-      const inferredFilename = filename || (ext && name + ext) || filenameFromDisp
-      const decryptedContentType = resp.headers.get("X-PB-Decrypted-Content-Type")
-      const blobMime = (scheme ? decryptedContentType : resp.headers.get("Content-Type"))?.split(";")[0]?.trim() || ""
-      const respBytes = await resp.bytes()
-      setPasteLang(lang || undefined)
-      if (filenameFromDisp) setMetaFilename(filenameFromDisp)
+  const fetchPasteBody = useCallback(
+    async (bypassCache = false) => {
+      setIsLoading(true)
+      setPendingInfo(null)
+      setMediaInfo(null)
+      try {
+        const resp = await fetchPaste(pasteUrl, bypassCache)
+        if (!resp.ok) {
+          await handleFailedResp("Failed to Fetch Paste", resp)
+          return
+        }
+        const scheme: EncryptionScheme | null = resp.headers.get("X-PB-Encryption-Scheme") as EncryptionScheme | null
+        let filenameFromDisp = resp.headers.has("Content-Disposition")
+          ? parseFilenameFromContentDisposition(resp.headers.get("Content-Disposition")!) || undefined
+          : undefined
+        if (filenameFromDisp && scheme !== null) {
+          filenameFromDisp = filenameFromDisp.replace(/\.encrypted$/, "")
+        }
+        const lang = url.searchParams.get("lang") || resp.headers.get("X-PB-Highlight-Language")
+        const inferredFilename = filename || (ext && name + ext) || filenameFromDisp
+        const decryptedContentType = resp.headers.get("X-PB-Decrypted-Content-Type")
+        const blobMime = (scheme ? decryptedContentType : resp.headers.get("Content-Type"))?.split(";")[0]?.trim() || ""
+        const respBytes = await resp.bytes()
+        setPasteLang(lang || undefined)
+        if (filenameFromDisp) setMetaFilename(filenameFromDisp)
 
-      const keyString = url.hash.slice(1)
-      if (scheme === null || keyString.length === 0) {
-        setPasteFile(new File([respBytes as BlobPart], inferredFilename || name, { type: blobMime }))
-        setPasteContentBuffer(respBytes)
-        if (scheme) {
-          setDecrypted("encrypted")
-          setFileBinary(true)
+        const keyString = url.hash.slice(1)
+        if (scheme === null || keyString.length === 0) {
+          setPasteFile(new File([respBytes as BlobPart], inferredFilename || name, { type: blobMime }))
+          setPasteContentBuffer(respBytes)
+          if (scheme) {
+            setDecrypted("encrypted")
+            setFileBinary(true)
+          } else {
+            const encoding = detectUtf8(respBytes)
+            setFileBinary(encoding === null)
+            setGuessedEncoding(encoding)
+          }
         } else {
-          const encoding = detectUtf8(respBytes)
+          let key: CryptoKey
+          try {
+            key = await decodeKey(scheme, keyString)
+          } catch (err) {
+            showModal("Invalid decryption key", (err as Error).message)
+            return
+          }
+          const decrypted = await decrypt(scheme, key, respBytes)
+          if (!decrypted) {
+            showModal(
+              "Decryption failed",
+              "Could not decrypt the paste with the provided key. The URL fragment may be wrong, " +
+                "or the paste was updated and your browser still has the old version: reload it without the cache.",
+              { label: RELOAD_WITHOUT_CACHE, onPress: () => void fetchPasteBody(true) },
+            )
+            return
+          }
+          setPasteFile(new File([decrypted as BlobPart], inferredFilename || name, { type: blobMime }))
+          setPasteContentBuffer(decrypted)
+          const encoding = detectUtf8(decrypted)
           setFileBinary(encoding === null)
+          setDecrypted("decrypted")
           setGuessedEncoding(encoding)
         }
-      } else {
-        let key: CryptoKey
-        try {
-          key = await decodeKey(scheme, keyString)
-        } catch (err) {
-          showModal("Invalid decryption key", (err as Error).message)
-          return
-        }
-        const decrypted = await decrypt(scheme, key, respBytes)
-        if (!decrypted) {
-          showModal(
-            "Decryption failed",
-            "Could not decrypt the paste with the provided key. The URL fragment may be wrong, " +
-              "or the paste has been replaced or corrupted.",
-          )
-          return
-        }
-        setPasteFile(new File([decrypted as BlobPart], inferredFilename || name, { type: blobMime }))
-        setPasteContentBuffer(decrypted)
-        const encoding = detectUtf8(decrypted)
-        setFileBinary(encoding === null)
-        setDecrypted("decrypted")
-        setGuessedEncoding(encoding)
+      } catch (e) {
+        showModal(`Error on fetching ${pasteUrl}`, (e as Error).toString())
+        console.error(e)
+      } finally {
+        setIsLoading(false)
       }
-    } catch (e) {
-      showModal(`Error on fetching ${pasteUrl}`, (e as Error).toString())
-      console.error(e)
-    } finally {
-      setIsLoading(false)
-    }
-  }, [pasteUrl, name, ext, filename])
+    },
+    [pasteUrl, name, ext, filename],
+  )
 
   useEffect(() => {
     const initialData = window.__PASTE_DATA__
