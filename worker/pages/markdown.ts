@@ -35,6 +35,10 @@ const sidebarStyles = `
      the external stylesheet arriving late can move it. */
   #${ENCRYPTED_MARKDOWN_ID} .pending-notice { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; font-size: 16px; line-height: 1.5; color: #57606a; opacity: 0; animation: pending-notice-appear 0s 0.5s forwards; }
   @keyframes pending-notice-appear { to { opacity: 1; } }
+  /* "Reload without cache", offered when decryption fails */
+  #${ENCRYPTED_MARKDOWN_ID} > button { font: inherit; font-size: 14px; padding: 5px 16px; border: 1px solid rgba(31, 35, 40, 0.15); border-radius: 6px; background: #1f883d; color: #fff; cursor: pointer; }
+  #${ENCRYPTED_MARKDOWN_ID} > button:hover { background: #1a7f37; }
+  #${ENCRYPTED_MARKDOWN_ID} > button:disabled { opacity: 0.6; cursor: default; }
   .line-number-rows > span::before { content: counter(linenumber); counter-increment: linenumber; display: block; text-align: right; min-width: 1.5em; }
 `
 

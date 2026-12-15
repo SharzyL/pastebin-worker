@@ -247,6 +247,41 @@ describe("DisplayPaste", () => {
     expect(article.textContent).toStrictEqual(text)
   })
 
+  it("offers to reload a paste without the cache when the cached one does not decrypt", async () => {
+    // the paste was updated under a new key; the browser cache still has the old ciphertext
+    const scheme = "AES-GCM"
+    const oldKey = await genKey(scheme)
+    const newKey = await genKey(scheme)
+    const stale = await encrypt(scheme, oldKey, new TextEncoder().encode("old version"))
+    const current = await encrypt(scheme, newKey, new TextEncoder().encode("new version"))
+    const headers = {
+      "X-PB-Encryption-Scheme": "AES-GCM",
+      "X-PB-Decrypted-Content-Type": "text/plain;charset=UTF-8",
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(current.byteLength),
+    }
+    const cacheModes: string[] = []
+    server.use(
+      http.head("/abcd", () => new HttpResponse(null, { headers })),
+      http.get("/abcd", ({ request }) => {
+        cacheModes.push(request.cache)
+        const body = request.cache === "reload" ? current : stale
+        return HttpResponse.arrayBuffer(body.buffer as ArrayBuffer, { headers })
+      }),
+    )
+    vi.stubGlobal("location", new URL(`https://example.com/d/abcd#${await encodeKey(newKey)}`))
+
+    render(<DisplayPaste config={__WRANGLER_CONFIG__} />)
+
+    const reload = await screen.findByRole("button", { name: "Reload without cache" })
+    expect(screen.getByText("Decryption failed")).toBeInTheDocument()
+    await userEvent.click(reload)
+
+    const article = await screen.findByRole("article")
+    expect(article.textContent).toStrictEqual("new version")
+    expect(cacheModes).toStrictEqual(["default", "reload"])
+  })
+
   it("shows the paste fullscreen until Escape", async () => {
     server.use(
       ...mockPaste("abcd", {

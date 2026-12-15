@@ -96,6 +96,30 @@ describe("encrypted markdown page", () => {
     expect(document.title).toStrictEqual("Title")
   })
 
+  it("offers to reload without the cache when the paste does not decrypt", async () => {
+    // the page and the paste in the browser cache are of an old version, under another key
+    const { root } = await setup("# Old", true)
+    const newKey = await genKey("AES-GCM")
+    const current = await encrypt("AES-GCM", newKey, new TextEncoder().encode(doc))
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+      Promise.resolve(new Response((init?.cache === "reload" ? current : new Uint8Array()) as BlobPart)),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    history.replaceState(null, "", `/a/abcd#${await encodeKey(newKey)}`)
+    await renderEncryptedMarkdown(root)
+
+    expect(root.textContent).toContain("Decryption failed")
+    expect(fetchMock).not.toHaveBeenCalled()
+    root.querySelector("button")!.click()
+
+    // the title may be left from an earlier test: wait for the content
+    await waitFor(() => expect(root.querySelector("h2#install")).not.toBeNull())
+    expect(document.title).toStrictEqual("Title")
+    // the paste is fetched without the cache, and the cached page is refreshed too
+    expect(fetchMock).toHaveBeenCalledWith("/abcd", { cache: "reload" })
+    expect(fetchMock).toHaveBeenCalledWith("/a/abcd", { cache: "reload" })
+  })
+
   it("shows an error without a key or with a wrong key", async () => {
     const { root } = await setup(doc)
     history.replaceState(null, "", "/a/abcd")

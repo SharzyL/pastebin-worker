@@ -41,8 +41,9 @@ const styles = `
   .cols { display: grid; gap: 1rem 2rem; margin: 1rem 0; }
   @media (min-width: 40rem) { .cols { grid-template-columns: 1fr 1fr; } }
   .actions { display: flex; align-items: center; gap: 1.5rem; }
-  .actions button { font: inherit; padding: 0.4rem 1.2rem; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--link); color: #fff; cursor: pointer; }
-  .actions button:hover { filter: brightness(1.1); }
+  .actions button, #${HTML_PREVIEW_STATUS_ID} button { font: inherit; padding: 0.4rem 1.2rem; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--link); color: #fff; cursor: pointer; }
+  .actions button:hover, #${HTML_PREVIEW_STATUS_ID} button:hover { filter: brightness(1.1); }
+  #${HTML_PREVIEW_STATUS_ID} button { margin-left: 0.5rem; }
   #${HTML_PREVIEW_ID} { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
   #${HTML_PREVIEW_STATUS_ID} { margin: 2rem 1rem; color: var(--muted); }
   [hidden] { display: none !important; }

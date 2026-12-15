@@ -156,6 +156,29 @@ describe("html preview page", () => {
     expect(frame.srcdoc).toBe("")
   })
 
+  it("offers to reload without the cache when the paste does not decrypt", async () => {
+    const stale = await encrypt("AES-GCM", await genKey("AES-GCM"), new TextEncoder().encode("<p>old</p>"))
+    const newKey = await genKey("AES-GCM")
+    const current = await encrypt("AES-GCM", newKey, new TextEncoder().encode(html))
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+      Promise.resolve(new Response((init?.cache === "reload" ? current : stale) as BlobPart)),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    history.replaceState(null, "", `/h/abcd.html#${await encodeKey(newKey)}`)
+    const frame = encryptedFrame()
+    await clickRender()
+    await settle()
+    expect(status()!.textContent).toContain("Decryption failed")
+    expect(frame.hidden).toBe(true)
+
+    await userEvent.click(status()!.querySelector("button")!)
+    await settle()
+    expect(fetchMock).toHaveBeenLastCalledWith("/abcd.html", { cache: "reload" })
+    expect(frame.hidden).toBe(false)
+    expect(frame.srcdoc).toBe(html)
+    expect(status()).toBeNull()
+  })
+
   it("explains a missing or wrong key without touching the frame", async () => {
     const key = await prepareEncrypted(html)
     const frame = encryptedFrame()

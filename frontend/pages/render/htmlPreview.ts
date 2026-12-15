@@ -11,14 +11,27 @@ import {
   HTML_PREVIEW_RENDER_ID,
   HTML_PREVIEW_STATUS_ID,
 } from "../../../shared/constants.js"
+import { fetchPaste, RELOAD_WITHOUT_CACHE } from "../../utils/fetchPaste.js"
 
 const MAX_TITLE_LENGTH = 200
 
-function showStatus(text: string) {
+// With `retry`, the status offers to load the paste again without the cache
+function showStatus(text: string, retry?: () => void) {
   const status = document.getElementById(HTML_PREVIEW_STATUS_ID)
   if (status) {
     status.textContent = text
     status.hidden = false
+    if (retry) {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.textContent = RELOAD_WITHOUT_CACHE
+      button.addEventListener("click", () => {
+        button.disabled = true
+        retry()
+      })
+      status.appendChild(document.createTextNode(" "))
+      status.appendChild(button)
+    }
   }
 }
 
@@ -26,7 +39,7 @@ function showStatus(text: string) {
 // made for one page works on the other
 const keyFromFragment = () => location.hash.slice(1).split(":")[0]
 
-async function fetchPaste(frame: HTMLIFrameElement): Promise<Uint8Array | null> {
+async function fetchFramePaste(frame: HTMLIFrameElement, bypassCache: boolean): Promise<Uint8Array | null> {
   const scheme = frame.dataset.scheme as EncryptionScheme | undefined
   let cryptoKey: CryptoKey | undefined
   if (scheme) {
@@ -43,7 +56,7 @@ async function fetchPaste(frame: HTMLIFrameElement): Promise<Uint8Array | null> 
     }
   }
   showStatus("Loading…")
-  const resp = await fetch(frame.dataset.src!)
+  const resp = await fetchPaste(frame.dataset.src!, bypassCache)
   if (!resp.ok) {
     showStatus(`Failed to fetch the paste: ${resp.status} ${await resp.text()}`)
     return null
@@ -52,7 +65,11 @@ async function fetchPaste(frame: HTMLIFrameElement): Promise<Uint8Array | null> 
   if (!scheme) return bytes
   const plaintext = await decrypt(scheme, cryptoKey!, bytes)
   if (plaintext === null) {
-    showStatus("Decryption failed. The key may be wrong, or the paste has been replaced.")
+    showStatus(
+      "Decryption failed. The key may be wrong, or the paste was updated and your browser still has " +
+        "the old version: reload it without the cache.",
+      () => void showPaste(frame, true),
+    )
   }
   return plaintext
 }
@@ -71,7 +88,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-export async function renderPaste(frame: HTMLIFrameElement) {
+export async function renderPaste(frame: HTMLIFrameElement, bypassCache = false) {
   document.getElementById(HTML_PREVIEW_GATE_ID)?.remove()
   // `data-type` is what the server decided to render the paste as (see
   // handleRead): the response header says text/plain for HTML. HTML goes in
@@ -85,7 +102,7 @@ export async function renderPaste(frame: HTMLIFrameElement) {
   if (type !== "text/html" && !frame.dataset.scheme) {
     frame.src = frame.dataset.src!
   } else {
-    const bytes = await fetchPaste(frame)
+    const bytes = await fetchFramePaste(frame, bypassCache)
     if (bytes === null) return
     if (type === "text/html") {
       const html = new TextDecoder().decode(bytes)
@@ -111,12 +128,16 @@ export function initPreview(frame: HTMLIFrameElement) {
     }
     window.addEventListener("hashchange", () => location.reload())
   }
-  document.getElementById(HTML_PREVIEW_RENDER_ID)?.addEventListener("click", () => {
-    renderPaste(frame).catch((e: unknown) => {
-      console.error(e)
-      showStatus(`Failed to show the paste: ${(e as Error).message}`)
-    })
-  })
+  document.getElementById(HTML_PREVIEW_RENDER_ID)?.addEventListener("click", () => void showPaste(frame))
+}
+
+async function showPaste(frame: HTMLIFrameElement, bypassCache = false) {
+  try {
+    await renderPaste(frame, bypassCache)
+  } catch (e) {
+    console.error(e)
+    showStatus(`Failed to show the paste: ${(e as Error).message}`)
+  }
 }
 
 const frame = document.getElementById(HTML_PREVIEW_ID) as HTMLIFrameElement | null
