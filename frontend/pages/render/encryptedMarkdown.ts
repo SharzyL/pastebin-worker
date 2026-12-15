@@ -6,7 +6,7 @@ import { decodeKey, decrypt } from "../../utils/encryption.js"
 import { highlightCodeBlocks } from "../../utils/highlight-client.js"
 import { renderMarkdownDoc } from "../../../shared/markdownDoc.js"
 import { initScrollSpy } from "./scrollSpy.js"
-import { fetchPaste, RELOAD_WITHOUT_CACHE } from "../../utils/fetchPaste.js"
+import { appendReloadLink, fetchPaste } from "../../utils/fetchPaste.js"
 
 // Keys are base64 without "/" or padding, so they never contain this
 const SECTION_SEP = ":"
@@ -43,27 +43,16 @@ export function sectionHref(key: string, section: string): string {
   return `#${key}${SECTION_SEP}${encodeURIComponent(section)}`
 }
 
-// With `retry`, the error offers to load the paste again without the cache
+// With `retry`, the detail ends with a link to load the paste again without the cache
 function showError(root: HTMLElement, title: string, detail: string, retry?: () => void) {
   root.replaceChildren()
-  for (const [tag, text] of [
-    ["h1", title],
-    ["p", detail],
-  ]) {
-    const el = document.createElement(tag)
-    el.textContent = text
-    root.appendChild(el)
-  }
-  if (retry) {
-    const button = document.createElement("button")
-    button.type = "button"
-    button.textContent = RELOAD_WITHOUT_CACHE
-    button.addEventListener("click", () => {
-      button.disabled = true
-      retry()
-    })
-    root.appendChild(button)
-  }
+  const heading = document.createElement("h1")
+  heading.textContent = title
+  const paragraph = document.createElement("p")
+  paragraph.textContent = detail
+  if (retry) appendReloadLink(paragraph, retry)
+  root.appendChild(heading)
+  root.appendChild(paragraph)
 }
 
 function scrollToSection(section: string | undefined) {
@@ -123,7 +112,7 @@ async function decryptPaste(root: HTMLElement, key: string, bypassCache: boolean
       root,
       "Decryption failed",
       "Could not decrypt the paste with the key in the URL. The key may be wrong, or the paste was updated " +
-        "and your browser still has the old version: reload it without the cache.",
+        "and your browser still has the old version:",
       () => void renderEncryptedMarkdown(root, true),
     )
     return null
