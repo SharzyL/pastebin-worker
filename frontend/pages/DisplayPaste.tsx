@@ -89,7 +89,7 @@ export function DisplayPaste({ config }: { config: Env }) {
             showModal(
               "Decryption failed",
               "Could not decrypt the paste with the provided key. The URL fragment may be wrong, " +
-                "or the paste was updated and your browser still has the old version: reload it without the cache.",
+                "or the paste was updated and your browser still has the old version.",
               { label: RELOAD_WITHOUT_CACHE, onPress: () => void fetchPasteBody(true) },
             )
             return

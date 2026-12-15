@@ -139,7 +139,7 @@ async function decryptPaste(root: HTMLElement, key: string, bypassCache: boolean
       root,
       "Decryption failed",
       "Could not decrypt the paste with the key in the URL. The key may be wrong, or the paste was updated " +
-        "and your browser still has the old version: reload it without the cache.",
+        "and your browser still has the old version.",
       () => void renderEncryptedMarkdown(root, true),
     )
     return null
