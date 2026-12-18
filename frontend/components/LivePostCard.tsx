@@ -11,6 +11,7 @@ import { MediaElement, mediaKindOfType } from "./MediaElement.js"
 
 import type { LiveMessage } from "../utils/live.js"
 import { cardOverrides, tst } from "../utils/overrides.js"
+import { saveFile } from "../utils/saveFile.js"
 import { formatSize } from "../utils/utils.js"
 
 // Larger text is only offered for download: highlighting or rendering it
@@ -20,9 +21,6 @@ const MAX_INLINE_TEXT_BYTES = 512 * 1024
 // Images that cannot carry script. An SVG blob opened in its own tab would run
 // its script with this page's origin, so SVG is only offered for download.
 const SAFE_IMAGE_MIME_RE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/i
-
-// Kept for a while so the browser can start reading a large download
-const DOWNLOAD_URL_LIFETIME_MS = 10_000
 
 interface LivePostCardProps extends CardProps {
   msg: LiveMessage
@@ -45,14 +43,8 @@ function previewKindOf(msg: LiveMessage): MediaKind | null {
 }
 
 function download(msg: LiveMessage) {
-  const url = URL.createObjectURL(new Blob([msg.body as BlobPart], { type: mimeOf(msg) }))
-  const a = document.createElement("a")
-  a.href = url
-  a.download = msg.filename || (msg.kind === "text" ? "post.txt" : "file")
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS)
+  const blob = new Blob([msg.body as BlobPart], { type: mimeOf(msg) })
+  saveFile(blob, msg.filename || (msg.kind === "text" ? "post.txt" : "file"))
 }
 
 export function LivePostCard({ msg, isOwn, ...rest }: LivePostCardProps) {

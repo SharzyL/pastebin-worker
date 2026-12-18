@@ -9,19 +9,11 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   isDisabled?: boolean
 }
 
-export function Button({
-  children,
-  className = "",
-  isIconOnly,
-  onPress,
-  variant = "solid",
-  color = "primary",
-  size = "md",
-  isDisabled,
-  disabled,
-  onClick,
-  ...rest
-}: ButtonProps) {
+type ButtonStyle = Pick<ButtonProps, "isIconOnly" | "variant" | "color" | "size">
+
+// Also styles links that should look like a button, since a link nested in a
+// button is invalid HTML and only reachable where it covers the button
+export function buttonClassName({ isIconOnly, variant = "solid", color = "primary", size = "md" }: ButtonStyle) {
   const baseClass = `inline-flex items-center justify-center ${isIconOnly ? "rounded-full" : "rounded-xl"} disabled:opacity-50 disabled:cursor-not-allowed`
 
   const variantClass =
@@ -37,9 +29,25 @@ export function Button({
     ? { sm: "p-1.5", md: "p-2", lg: "p-2.5" }[size]
     : { sm: "px-3 py-1.5 text-sm", md: "px-4 py-2 text-sm", lg: "px-6 py-3 text-base" }[size]
 
+  return `${baseClass} ${variantClass} ${sizeClass}`
+}
+
+export function Button({
+  children,
+  className = "",
+  isIconOnly,
+  onPress,
+  variant,
+  color,
+  size,
+  isDisabled,
+  disabled,
+  onClick,
+  ...rest
+}: ButtonProps) {
   return (
     <button
-      className={`${baseClass} ${variantClass} ${sizeClass} ${className}`}
+      className={`${buttonClassName({ isIconOnly, variant, color, size })} ${className}`}
       disabled={isDisabled || disabled}
       onClick={onPress || onClick}
       {...rest}

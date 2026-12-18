@@ -31,6 +31,17 @@
   --color-danger-100: #fdd0df;
 
   --radius-medium: 0.75rem;
+
+  /* a progress bar whose end is unknown */
+  --animate-progress-slide: progress-slide 1.2s ease-in-out infinite;
+  @keyframes progress-slide {
+    from {
+      left: -33%;
+    }
+    to {
+      left: 100%;
+    }
+  }
 }
 
 .dark {
