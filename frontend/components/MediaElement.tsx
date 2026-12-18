@@ -25,7 +25,7 @@ export function mediaKindOfType(contentType: string): MediaKind | null {
 
 interface MediaElementProps {
   kind: MediaKind
-  src: string
+  src?: string
   name: string
   className?: string
 }

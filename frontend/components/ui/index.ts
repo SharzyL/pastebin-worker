@@ -1,4 +1,4 @@
-export { Button } from "./Button.js"
+export { Button, buttonClassName } from "./Button.js"
 export type { ButtonProps } from "./Button.js"
 
 export { Input } from "./Input.js"
